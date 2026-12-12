@@ -28,11 +28,10 @@ powershell -ExecutionPolicy Bypass -File .\_migracao\instalar.ps1
 
 O instalador coloca Python 3.12, FFmpeg e numpy, instala a skill em `%USERPROFILE%\.claude\skills\loop-video`,
 copia a memória do Claude para este projeto e cria as pastas `loop\` e `originals\`.
-Para ver antes o que ele faria, acrescente `-Simular`.
-
-> Se o `python` do Windows apontar para o atalho da Microsoft Store, o instalador pode parar no começo.
-> Nesse caso instale o Python antes: `winget install -e --id Python.Python.3.12`, abra outro terminal
-> e rode o instalador de novo.
+Para ver antes o que ele faria, acrescente `-Simular`. Pode rodar de novo quando quiser: o que já
+está instalado é mantido, e a skill anterior vai para `%USERPROFILE%\.claude\skills-backup`.
+Se a verificação final mostrar "FALTANDO" logo depois de instalar o Python ou o FFmpeg, abra outro
+PowerShell e rode de novo.
 
 Depois abra o Claude Desktop, aba **Code**, selecione a pasta do repositório e peça, por exemplo:
 *"faz o loop dos vídeos da pasta"*, *"une o primeiro com o segundo com a mesma paleta"* ou
