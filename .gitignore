@@ -1,0 +1,8 @@
+# Só o kit do projeto vai para o git. Vídeos, resultados e outros projetos ficam de fora.
+/*
+!/.gitignore
+!/README.md
+!/_migracao/
+
+__pycache__/
+*.pyc

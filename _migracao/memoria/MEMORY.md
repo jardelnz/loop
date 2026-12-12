@@ -1,0 +1,1 @@
+- [Video loop method](video-loop-method.md) — preferred: full-length contrast-preserving crossfade (v3)
