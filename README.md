@@ -27,7 +27,7 @@ powershell -ExecutionPolicy Bypass -File .\_migracao\instalar.ps1
 ```
 
 O instalador coloca Python 3.12, FFmpeg e numpy, instala a skill em `%USERPROFILE%\.claude\skills\loop-video`,
-copia a memória do Claude para este projeto e cria as pastas `loop\` e `originals\`.
+copia a memória do Claude para este projeto e cria as pastas `para-processar\`, `loop\` e `originals\`.
 Para ver antes o que ele faria, acrescente `-Simular`. Pode rodar de novo quando quiser: o que já
 está instalado é mantido, e a skill anterior vai para `%USERPROFILE%\.claude\skills-backup`.
 Se a verificação final mostrar "FALTANDO" logo depois de instalar o Python ou o FFmpeg, abra outro
@@ -41,19 +41,22 @@ Depois abra o Claude Desktop, aba **Code**, selecione a pasta do repositório e 
 
 | Pasta | Conteúdo |
 |---|---|
-| raiz | vídeos a processar (não vão para o git) |
+| `para-processar/` | vídeos a processar (não vão para o git) |
 | `loop/` | loops gerados (`<nome>-LOOP.mp4`, `<nome>-TELAO-LOOP.mp4`) |
 | `unidos/` | vídeos unidos (`<a>+<b>-UNIDO.mp4`, `-UNIDO-COR.mp4`) |
-| `originals/` | originais, movidos para cá depois do processamento |
+| `para-processar/<data e hora>/` | originais, movidos para uma pasta com a data e a hora do processamento |
+| `originals/` | originais de execuções antigas |
 | `_migracao/` | skill, instalador e memória do Claude |
 
 ## Uso direto pela linha de comando
 
 ```powershell
 $S = "$env:USERPROFILE\.claude\skills\loop-video\scripts\loop_video.py"
-python -I $S .                                   # loop de todos os vídeos da raiz
+python -I $S --check .                           # mede quais vídeos de para-processar\ já são loop
+python -I $S .                                   # loop de todos os vídeos de para-processar\
+python -I $S . --trecho hyperspace-travel.mov=0-7 # loop só com os primeiros 7 s
 python -I $S . --palette originals\2.mp4         # loops com a paleta de outro vídeo
-python -I $S --join .                            # une os vídeos da raiz, em ordem de nome
+python -I $S --join .                            # une os vídeos de para-processar\, em ordem de nome
 python -I $S --join . --match-color              # une e aplica a paleta do último
 python -I $S --telao cruz.mp4 --obj-box 0,0,1650,2160 --bg-box 1560,0,3840,2160 --preview
 python -I $S --check loop\*.mp4                  # mede a emenda de loops prontos

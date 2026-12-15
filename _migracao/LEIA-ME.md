@@ -23,13 +23,13 @@ Este kit contém tudo o que é preciso para continuar o trabalho de loops de ví
    Para ver antes o que ele vai fazer, sem alterar nada, acrescente `-Simular` no fim.
    Se o instalador acabou de instalar o Python ou o FFmpeg e a verificação final mostrar "FALTANDO", feche o PowerShell, abra outro e rode de novo.
 4. **Abra o Claude Desktop → aba Code → selecione a pasta `news`.**
-5. Teste: coloque um vídeo na raiz e peça *"faz o loop dos vídeos da pasta"* ou use `/loop-video`.
+5. Teste: coloque um vídeo na pasta `para-processar` e peça *"faz o loop dos vídeos da pasta"* ou use `/loop-video`.
 
 ## Organização das pastas (é o que a skill espera)
 
-- **raiz**: vídeos que ainda precisam de loop
+- **`para-processar/`**: vídeos que ainda precisam de loop
 - **`loop/`**: loops gerados (`<nome>-LOOP.mp4`)
-- **`originals/`**: originais, movidos para cá depois que o loop sai com sucesso
+- **`para-processar/<data e hora>/`**: originais, movidos para cá depois que o loop sai com sucesso (uma pasta por processamento)
 
 ## Observações
 

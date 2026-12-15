@@ -10,7 +10,7 @@
     2. Installs the loop-video skill in %USERPROFILE%\.claude\skills\loop-video
     3. Copies Claude's memory for this project into
        %USERPROFILE%\.claude\projects\<encoded-path>\memory
-    4. Creates the loop\ and originals\ folders if they are missing
+    4. Creates the para-processar\, loop\ and originals\ folders if they are missing
 #>
 param([switch]$Simular)
 $ErrorActionPreference = 'Stop'
@@ -114,7 +114,7 @@ foreach ($l in $novas) { Act "Indice: $l" { Add-Content $idxDest $l -Encoding UT
 
 # 4. Pastas ------------------------------------------------------------------
 Step 'Estrutura de pastas'
-foreach ($d in 'loop','originals') {
+foreach ($d in 'para-processar','loop','originals') {
     $p = Join-Path $projeto $d
     if (Test-Path $p) { Write-Host "  $d\ ok" } else { Act "Criando $d\" { New-Item -ItemType Directory $p | Out-Null } }
 }

@@ -1,6 +1,6 @@
 ---
 name: loop-video
-description: Transforma vídeos de fundo em movimento (backgrounds abstratos, fluidos, partículas, luzes, nuvens, silhuetas com céu animado) em loops perfeitos, "infinitos", sem corte visível na virada — e organiza a pasta (raiz = a processar, loop/ = resultados, originals/ = originais). Use sempre que o usuário quiser loop de vídeo, vídeo em loop infinito, loop seamless/sem emenda, fundo de vídeo para repetir em telão, culto, live, apresentação ou VJ, "fazer loop dos vídeos da pasta", ou reclamar que a troca/virada do vídeo aparece — mesmo que não diga "skill" nem "ffmpeg". Também une vídeos em sequência com dissolução suave (resultado em unidos/): use quando o usuário pedir para unir, juntar, emendar ou colar um vídeo no outro, ou "o primeiro com o segundo" — inclusive deixando um vídeo com a mesma paleta de cores do outro. E monta vídeos no layout do telão (2432×1080 com telão central 1670×1080 e tiras laterais), recortando um objeto como uma cruz, redimensionando e posicionando só no telão central.
+description: Transforma vídeos de fundo em movimento (backgrounds abstratos, fluidos, partículas, luzes, nuvens, silhuetas com céu animado) em loops perfeitos, "infinitos", sem corte visível na virada — e organiza a pasta (para-processar/ = a processar, loop/ = resultados, para-processar/<data e hora>/ = originais já processados). Use sempre que o usuário quiser loop de vídeo, vídeo em loop infinito, loop seamless/sem emenda, fundo de vídeo para repetir em telão, culto, live, apresentação ou VJ, "fazer loop dos vídeos da pasta", ou reclamar que a troca/virada do vídeo aparece — mesmo que não diga "skill" nem "ffmpeg". Também une vídeos em sequência com dissolução suave (resultado em unidos/): use quando o usuário pedir para unir, juntar, emendar ou colar um vídeo no outro, ou "o primeiro com o segundo" — inclusive deixando um vídeo com a mesma paleta de cores do outro. E monta vídeos no layout do telão (2432×1080 com telão central 1670×1080 e tiras laterais), recortando um objeto como uma cruz, redimensionando e posicionando só no telão central.
 ---
 
 # loop-video
@@ -16,35 +16,49 @@ Por que esse método e não os outros (resumo do que foi testado):
 ## Fluxo padrão
 
 A organização que o usuário usa na pasta de trabalho:
-- **raiz** → vídeos que ainda precisam de loop
+- **`para-processar/`** → vídeos que ainda precisam de loop (a raiz do projeto não é mais lida)
 - **`loop/`** → `<nome>-LOOP.mp4` gerados (pode conter outros arquivos do usuário — não mexa neles)
-- **`originals/`** → originais, movidos para lá só depois que o loop foi gerado com sucesso
+- **`para-processar/<AAAA-MM-DD_HHhMM>/`** → originais, movidos para uma pasta com a data e a hora do processamento, só depois que o loop foi gerado com sucesso (uma pasta por execução; pedido do usuário em 2026-12-15)
+- **`originals/`** → originais de execuções antigas (antes da pasta com data); não recebe mais arquivos no modo pasta
 
 Passos:
-1. Liste a raiz e confirme quais vídeos serão processados. Rode `ffprobe` para ver resolução, fps e duração — isso permite avisar antes sobre tempo (4K e ProRes demoram) e sobre o teto.
+1. Liste `para-processar/` e confirme quais vídeos serão processados. Rode `ffprobe` para ver resolução, fps e duração — isso permite avisar antes sobre tempo (4K e ProRes demoram) e sobre o teto.
+   **Triagem**: meça a virada dos originais antes, para não refazer o que já é loop:
+   ```bash
+   python -I "<skill-dir>/scripts/loop_video.py" --check "<pasta>"
+   ```
+   Compare `virada` com `mediana`: virada parecida com a mediana (ou menor) = o vídeo já fecha o loop e não precisa de processamento; virada bem acima da mediana = tem corte, precisa de loop. Confirme olhando o último e o primeiro quadro se ficar na dúvida.
 2. Rode o script em segundo plano (é demorado: ~10–20 min por vídeo 4K de 20 s; 1080p curto leva poucos minutos):
    ```bash
    python -I "<skill-dir>/scripts/loop_video.py" "<pasta>" --jobs 3
    ```
-   Ele processa todos os vídeos da raiz (ignora `*-LOOP`), grava em `loop/`, mede a emenda de cada um e move o original para `originals/`. Use `--no-move` se o usuário não quiser mover nada; passe arquivos específicos em vez da pasta para processar só eles (nesse modo os originais não são movidos).
+   `<pasta>` é a pasta do projeto (a que contém `para-processar/`; também aceita a própria `para-processar`). Ele processa todos os vídeos de `para-processar/` (ignora `*-LOOP`), grava em `loop/` do projeto, mede a emenda de cada um e move o original para `para-processar/<data e hora>/`. Se o projeto não tiver `para-processar/`, o script cria a pasta vazia e não processa nada. Outro nome de pasta de entrada: `--entrada NOME`. Use `--no-move` se o usuário não quiser mover nada; passe arquivos específicos em vez da pasta para processar só eles (ex.: só os que a triagem mostrou que precisam de loop); arquivos que estão em `para-processar/` também vão para a pasta com data e hora, os de outros lugares não são movidos.
 3. Ao terminar, leia o resumo e reporte numa tabela: vídeo, resolução, duração do loop, veredito da emenda.
+
+### Usar só um trecho do vídeo (`--trecho`)
+
+Quando só uma parte do vídeo serve para o loop (ex.: depois de certo segundo o vídeo acelera, muda de cena ou some o efeito), passe `--trecho ARQ=INI-FIM` em segundos, uma vez por vídeo:
+```bash
+python -I "<skill-dir>/scripts/loop_video.py" "<pasta>" --trecho abstract-flight-galaxy.mov=0-5 --trecho hyperspace-travel.mov=0-7
+```
+O loop passa a ter metade do **trecho** (0–5 s → loop de ~2,5 s). Antes de escolher o trecho, faça uma folha de contato (1 quadro/s) e olhe onde o conteúdo muda; avise que trechos curtos geram loops curtos, em que a repetição aparece.
 
 ## Unir vídeos (emendar com dissolução)
 
 Quando o usuário pedir para **unir/juntar/emendar** vídeos (ex.: "une o primeiro com o segundo"): toca um vídeo depois do outro, com uma dissolução suave entre eles. **Não é loop**: o fim do último não volta ao primeiro (escolha do usuário).
 
-- **Ordem**: "primeiro" e "segundo" = ordem do nome dos vídeos da raiz, em ordem natural (1, 2, 10). Se houver mais de dois na raiz, une todos em sequência. Antes de rodar, mostre a ordem e confirme se há mais de dois ou se os nomes não deixam a ordem óbvia.
+- **Ordem**: "primeiro" e "segundo" = ordem do nome dos vídeos de `para-processar/`, em ordem natural (1, 2, 10). Se houver mais de dois lá, une todos em sequência. Antes de rodar, mostre a ordem e confirme se há mais de dois ou se os nomes não deixam a ordem óbvia.
 - **Comando** (em segundo plano se forem vídeos 4K ou longos):
   ```bash
   python -I "<skill-dir>/scripts/loop_video.py" --join "<pasta>"
   ```
   Para arquivos específicos, passe-os na ordem desejada: `--join a.mp4 b.mp4` (nesse modo os originais não são movidos).
-- **Saída**: `unidos/<a>+<b>-UNIDO.mp4`. Duração = soma dos vídeos − uma dissolução por emenda. Depois do sucesso, no modo pasta, os originais vão para `originals/` (`--no-move` para não mover).
+- **Saída**: `unidos/<a>+<b>-UNIDO.mp4`. Duração = soma dos vídeos − uma dissolução por emenda. Depois do sucesso, no modo pasta, os originais vão para `para-processar/<data e hora>/` (`--no-move` para não mover).
 - **Dissolução**: `--fade 1.5` s por padrão, com a mesma mistura com preservação de contraste e curva smoothstep dos loops. Se algum vídeo for curto (menos de 3× a dissolução), o script reduz a dissolução e avisa.
 - **Tamanhos diferentes**: o resultado segue a resolução e o fps do **primeiro** vídeo. Os outros são redimensionados; se a proporção for diferente, ganham faixas pretas. Avise o usuário quando isso acontecer.
 - Sem áudio e com H.264 CRF 16, como os loops.
 - Se o usuário quiser depois um loop do resultado, rode o modo normal sobre o arquivo de `unidos/`.
-- Para refazer uma união cujos originais já estão em `originals/`: `--join originals/a.mov originals/b.mp4 --join-out ../unidos` (o resultado volta para `unidos/` da raiz).
+- Para refazer uma união cujos originais já foram processados: `--join para-processar/<data e hora>/a.mov para-processar/<data e hora>/b.mp4` (ou os de `originals/`). O resultado vai direto para `unidos/` do projeto; não use `--join-out ../unidos`.
 
 ### Mesma paleta de cores (`--match-color`)
 
@@ -80,7 +94,7 @@ Fluxo (sempre com prévia antes do render):
    Confira no recorte: buracos no objeto, halo de céu em volta, nuvens grudadas. Ajuste `--obj-box` (mais justo tira lixo), `--obj-time` (outro quadro) se precisar.
 3. Render: o mesmo comando sem `--preview` (+ `--palette REF` se for para combinar cores). Saída `loop/<nome>-TELAO-LOOP.mp4`; a prévia pode ser apagada depois.
 
-Posição e tamanho (padrões = pedido original do usuário para a cruz): `--obj-height` padrão **metade da altura** (540 → objeto da metade para baixo); `--obj-pos x,y` padrão **encostado na borda esquerda do telão central e embaixo**. O script avisa se o objeto passar das bordas do central. O original não é movido (ele costuma já estar em `originals/`; se estiver lá, o resultado vai para `loop/` da raiz).
+Posição e tamanho (padrões = pedido original do usuário para a cruz): `--obj-height` padrão **metade da altura** (540 → objeto da metade para baixo); `--obj-pos x,y` padrão **encostado na borda esquerda do telão central e embaixo**. O script avisa se o objeto passar das bordas do central. O original não é movido (ele costuma já estar em `originals/`; se estiver lá ou em `para-processar/`, o resultado vai para `loop/` do projeto).
 
 Como o recorte funciona (para diagnosticar): mede a cor dominante do fundo em `--bg-box`; cada pixel ganha uma nota "quanto tem da cor do céu"; um limite automático (Otsu) separa objeto e céu dentro de `--obj-box`; fica só a mancha ligada à parte mais sólida do objeto (nuvens soltas somem); pixels um pouco mais azulados que o objeto típico **e** muito mais claros que ele (≥2,4× o brilho mediano do objeto) viram céu — é o que tira nuvem clara encostada no objeto sem apagar a madeira que reflete o céu (escura) nem a face iluminada do topo (até ~2,3×); furinhos internos são fechados e a borda é suavizada. Funciona para objeto **neutro/escuro sobre fundo colorido**; o script recusa se o fundo não tiver cor dominante ou se objeto e fundo tiverem cores parecidas. Se a prévia mostrar nuvem grudada ou buraco numa parte clara do objeto, o limite de brilho é o ponto a ajustar (`bright` em `cut_object`).
 

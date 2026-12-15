@@ -13,19 +13,23 @@ How it works
   washed-out, double-exposure look of a plain crossfade.
 
 Usage
-  python loop_video.py                         # processes every video in the current folder
-  python loop_video.py PASTA                   # processes every video in PASTA (root only)
+  python loop_video.py                         # processes every video in ./para-processar
+  python loop_video.py PASTA                   # processes every video in PASTA/para-processar
   python loop_video.py arquivo.mp4 [...]       # specific files
-  Options: --cap 20  --jobs 3  --crf 16  --out loop  --originals originals  --no-move
+  Options: --cap 20  --jobs 3  --crf 16  --out loop  --no-move
+           --trecho ARQ=INI-FIM                # use only that stretch of ARQ (seconds), e.g. galaxy.mov=0-5
            --check ARQ_LOOP.mp4 [...]          # only measures the seam of existing loops
-  Join:    python loop_video.py --join PASTA   # every root video, natural name order (1, 2, 10)
+           --entrada para-processar            # input subfolder of the project (folder mode)
+           --check PASTA                       # measures the seam of every video in PASTA/para-processar
+                                               # (shows which ones already loop and need nothing)
+  Join:    python loop_video.py --join PASTA   # every video in para-processar/, natural order (1, 2, 10)
            python loop_video.py --join a.mp4 b.mp4   # these files, in this order
            --fade 1.5 (dissolve length, s)  --join-out unidos
            --palette REF.mp4  (loop mode) paint the loops with REF's palette, same method as below
            --match-color [N]  paint the other videos with video N's palette (default: the last),
                               via a gradient-map 3D LUT; output named <a>+<b>-UNIDO-COR.mp4
            Output: unidos/<a>+<b>-UNIDO.mp4, size/fps of the first video, same blend as the
-           loops, no audio. Folder mode moves the originals to originals/ (unless --no-move).
+           loops, no audio. Folder mode moves the originals to para-processar/<date and time>/ (unless --no-move).
 
 Telão:   python loop_video.py --telao cruz.mp4 --obj-box 0,0,1650,2160 --bg-box 1560,0,3840,2160
            [--canvas 2432x1080 --center 1670 --obj-height 540 --obj-pos X,Y --obj-time 1 --palette REF]
@@ -33,12 +37,15 @@ Telão:   python loop_video.py --telao cruz.mp4 --obj-box 0,0,1650,2160 --bg-box
            static copy of it on the canvas over the moving background and loops the result:
            loop/<name>-TELAO-LOOP.mp4. --preview only writes loop/<name>-TELAO-previa.png.
 
-Folder layout (batch mode): root = videos to process; loop/ = <name>-LOOP.mp4;
-originals/ = originals moved in after success.
+Folder layout (batch mode): para-processar/ = videos to process; loop/ = <name>-LOOP.mp4;
+para-processar/<AAAA-MM-DD_HHhMM>/ = originals moved in after success, one folder per run
+(loop/ sits beside para-processar/). originals/ is only for older runs and for --telao.
+If the project has no para-processar/ yet, it is created empty and nothing is processed.
 Needs ffmpeg/ffprobe on PATH, plus numpy. Output: H.264 yuv420p at the source
 resolution and fps, without audio.
 """
 import argparse, json, os, re, shutil, subprocess, sys
+from datetime import datetime
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np
@@ -87,14 +94,20 @@ def encoder(tmp, W, H, rate, crf):
                             stdin=subprocess.PIPE)
 
 
-def make_loop(src, out, cap=20.0, crf=16, log=print, cube=None):
-    """cube: name of a .cube LUT inside the output folder, applied to every frame (palette)."""
+def make_loop(src, out, cap=20.0, crf=16, log=print, cube=None, start=0.0, end=None):
+    """cube: name of a .cube LUT inside the output folder, applied to every frame (palette).
+    start/end (seconds): use only this stretch of the source (e.g. the part before it speeds up)."""
     W, H, rate, fps, N = probe(src)
-    L = min((N - 2) // 2, int(cap * fps))
-    if L < fps:  # menos de 1 s de loop: vídeo curto demais
-        raise RuntimeError(f"vídeo curto demais ({N} quadros)")
+    s0 = max(0, int(round(start * fps)))
+    e0 = N if end is None else min(N, int(round(end * fps)))
+    if e0 <= s0:
+        raise RuntimeError(f"trecho vazio ({start}-{end} s)")
+    L = min((e0 - s0 - 2) // 2, int(cap * fps))
+    if L < fps:  # menos de 1 s de loop: vídeo/trecho curto demais
+        raise RuntimeError(f"vídeo ou trecho curto demais ({e0 - s0} quadros)")
     FS = W * H * 3
-    log(f"[início] {os.path.basename(src)}  {W}x{H} {fps:.3f}fps  {N} quadros -> loop {L} quadros = {L/fps:.2f}s")
+    trecho = "" if (s0 == 0 and e0 == N) else f" (trecho {s0/fps:.2f}-{e0/fps:.2f}s)"
+    log(f"[início] {os.path.basename(src)}  {W}x{H} {fps:.3f}fps  {N} quadros{trecho} -> loop {L} quadros = {L/fps:.2f}s")
 
     outdir = os.path.dirname(os.path.abspath(out))
     os.makedirs(outdir, exist_ok=True)
@@ -109,7 +122,7 @@ def make_loop(src, out, cap=20.0, crf=16, log=print, cube=None):
 
     mix = make_mixer(W, H)
     tmp = out + ".part.mp4"
-    A, B = reader(0), reader(L)
+    A, B = reader(s0), reader(s0 + L)
     enc = encoder(tmp, W, H, rate, crf)
     try:
         for t in range(L):
@@ -412,9 +425,14 @@ def main():
     ap.add_argument("--cap", type=float, default=20.0, help="duração máxima do loop em segundos (padrão 20)")
     ap.add_argument("--jobs", type=int, default=3, help="vídeos em paralelo (4K usa ~1,5 GB RAM cada)")
     ap.add_argument("--crf", type=int, default=16)
+    ap.add_argument("--entrada", default="para-processar",
+                    help="subpasta com os vídeos a processar (modo pasta; padrão para-processar)")
     ap.add_argument("--out", default="loop", help="subpasta dos loops (modo pasta)")
     ap.add_argument("--originals", default="originals", help="subpasta dos originais (modo pasta)")
     ap.add_argument("--no-move", action="store_true", help="não mover os originais após o sucesso")
+    ap.add_argument("--trecho", action="append", default=[], metavar="ARQ=INI-FIM",
+                    help="usa só esse trecho do vídeo ARQ, em segundos (ex.: hyperspace-travel.mov=0-7); "
+                         "pode repetir para vários vídeos")
     ap.add_argument("--check", action="store_true", help="apenas medir a emenda dos arquivos dados")
     ap.add_argument("--join", action="store_true",
                     help="unir os vídeos em sequência com dissolução (pasta: ordem do nome; arquivos: ordem dada)")
@@ -437,8 +455,58 @@ def main():
     tg.add_argument("--preview", action="store_true", help="só gera a imagem de conferência, sem o loop")
     a = ap.parse_args()
 
+    def is_video(fp):
+        stem, ext = os.path.splitext(os.path.basename(fp))
+        return os.path.isfile(fp) and ext.lower() in VIDEO_EXT and not stem.endswith(("-LOOP", "-UNIDO", "-UNIDO-COR"))
+
+    def inbox_of(p, create=True):
+        """Pasta do projeto (ou a própria para-processar) -> (pasta de entrada, pasta base de loop/ e originals/).
+        Entrada None = o projeto ainda não tem a pasta de entrada (ela é criada vazia)."""
+        p = os.path.abspath(p)
+        if os.path.basename(p).lower() == a.entrada.lower():
+            return p, os.path.dirname(p)
+        sub = os.path.join(p, a.entrada)
+        if os.path.isdir(sub):
+            return sub, p
+        if not create:
+            return p, p
+        os.makedirs(sub, exist_ok=True)
+        print(f"Criei a pasta {sub}: coloque nela os vídeos a processar.")
+        return None, p
+
+    def base_of(fp):
+        """Pasta base para um arquivo avulso: se ele está em para-processar/ (ou numa subpasta de data dela)
+        ou em originals/, sobe até a pasta do projeto."""
+        d = os.path.dirname(os.path.abspath(fp))
+        if os.path.basename(os.path.dirname(d)).lower() == a.entrada.lower():
+            d = os.path.dirname(d)                     # para-processar/<data e hora>/
+        if os.path.basename(d).lower() in (a.entrada.lower(), a.originals.lower()):
+            d = os.path.dirname(d)
+        return d
+
+    # Originais processados (modo pasta) vão para para-processar/<data e hora>/, uma pasta por execução.
+    stamp = datetime.now().strftime("%Y-%m-%d_%Hh%M")
+    done_dir = lambda src_dir: os.path.join(src_dir, stamp)
+
+    trechos = {}
+    for t in a.trecho:
+        try:
+            nome, faixa = t.rsplit("=", 1); ini, fim = faixa.split("-", 1)
+            trechos[nome.strip().lower()] = (float(ini or 0), float(fim) if fim.strip() else None)
+        except ValueError:
+            print(f"--trecho inválido: {t}  (use ARQ=INI-FIM, ex.: video.mov=0-7)"); sys.exit(1)
+
     if a.check:
+        paths = []
         for p in a.paths:
+            if os.path.isdir(p):
+                src_dir, _ = inbox_of(p, create=False)   # pasta sem para-processar/ (ex.: loop/): mede ela mesma
+                if src_dir:
+                    paths += [os.path.join(src_dir, f) for f in sorted(os.listdir(src_dir))
+                              if is_video(os.path.join(src_dir, f))]
+            else:
+                paths.append(p)
+        for p in paths:
             s, m, x, v = check_seam(p)
             print(f"{v:9s} virada={s:.2f} mediana={m:.2f} max_meio={x:.2f}  {os.path.basename(p)}")
         return
@@ -448,9 +516,7 @@ def main():
         if len(a.paths) != 1 or not os.path.isfile(a.paths[0]):
             print("O --telao recebe um único arquivo de vídeo."); sys.exit(1)
         src = a.paths[0]; stem = os.path.splitext(os.path.basename(src))[0]
-        base = os.path.dirname(os.path.abspath(src))
-        if os.path.basename(base).lower() == a.originals.lower():
-            base = os.path.dirname(base)               # original já em originals/: resultado vai para a raiz
+        base = base_of(src)                            # em para-processar/ ou originals/: resultado vai para a raiz
         outdir = a.out if os.path.isabs(a.out) else os.path.join(base, a.out)
         log = lambda s: print(s, flush=True)
         try:
@@ -479,20 +545,19 @@ def main():
 
     if a.join:
         natural = lambda f: [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", f)]
-        srcs, folder = [], None
+        srcs, folder, base = [], None, None
         if len(a.paths) == 1 and os.path.isdir(a.paths[0]):
-            folder = a.paths[0]
-            for f in sorted(os.listdir(folder), key=natural):
-                fp = os.path.join(folder, f); stem, ext = os.path.splitext(f)
-                if os.path.isfile(fp) and ext.lower() in VIDEO_EXT and not stem.endswith(("-LOOP", "-UNIDO")):
-                    srcs.append(fp)
+            folder, base = inbox_of(a.paths[0])
+            if folder is None: return
+            srcs = [os.path.join(folder, f) for f in sorted(os.listdir(folder), key=natural)
+                    if is_video(os.path.join(folder, f))]
         else:
             for p in a.paths:
                 if os.path.isfile(p): srcs.append(p)
                 else: print(f"ignorado (não existe ou é pasta): {p}")
         if len(srcs) < 2:
             print("O --join precisa de pelo menos 2 vídeos."); sys.exit(1)
-        base = folder or os.path.dirname(os.path.abspath(srcs[0]))
+        base = base or base_of(srcs[0])
         ref = None
         if a.match_color is not None:
             ref = len(srcs) - 1 if a.match_color == 0 else a.match_color - 1
@@ -508,29 +573,37 @@ def main():
             print(f"[ERRO] {e}"); sys.exit(1)
         print(f"[ok] {os.path.relpath(out, base)}  {dur:.2f}s", flush=True)
         if folder and not a.no_move:
-            orig = os.path.join(folder, a.originals); os.makedirs(orig, exist_ok=True)
+            orig = done_dir(folder); os.makedirs(orig, exist_ok=True)
             for s in srcs:
                 dst = os.path.join(orig, os.path.basename(s))
-                if os.path.exists(dst): print(f"[aviso] já existe em {orig}, original mantido na raiz: {os.path.basename(s)}")
+                if os.path.exists(dst): print(f"[aviso] já existe em {orig}, original mantido em {a.entrada}/: {os.path.basename(s)}")
                 else: shutil.move(s, dst)
         return
 
     jobs = []  # (src, out, originals_dir|None)
     for p in a.paths:
         if os.path.isdir(p):
-            for f in sorted(os.listdir(p)):
-                fp = os.path.join(p, f)
-                stem, ext = os.path.splitext(f)
-                if os.path.isfile(fp) and ext.lower() in VIDEO_EXT and not stem.endswith("-LOOP"):
-                    jobs.append((fp, os.path.join(p, a.out, stem + "-LOOP.mp4"),
-                                 None if a.no_move else os.path.join(p, a.originals)))
+            src_dir, base = inbox_of(p)
+            if src_dir is None: continue
+            for f in sorted(os.listdir(src_dir)):
+                fp = os.path.join(src_dir, f)
+                if is_video(fp):
+                    stem = os.path.splitext(f)[0]
+                    jobs.append((fp, os.path.join(base, a.out, stem + "-LOOP.mp4"),
+                                 None if a.no_move else done_dir(src_dir)))
         elif os.path.isfile(p):
             stem = os.path.splitext(os.path.basename(p))[0]
-            jobs.append((p, os.path.join(os.path.dirname(os.path.abspath(p)), a.out, stem + "-LOOP.mp4"), None))
+            d = os.path.dirname(os.path.abspath(p))     # arquivo solto em para-processar/: também vai para a pasta de data
+            em_entrada = os.path.basename(d).lower() == a.entrada.lower()
+            jobs.append((p, os.path.join(base_of(p), a.out, stem + "-LOOP.mp4"),
+                         done_dir(d) if em_entrada and not a.no_move else None))
         else:
             print(f"ignorado (não existe): {p}")
     if not jobs:
         print("Nenhum vídeo para processar."); return
+    sem_video = set(trechos) - {os.path.basename(j[0]).lower() for j in jobs}
+    if sem_video:
+        print(f"--trecho: vídeo não encontrado entre os que serão processados: {', '.join(sorted(sem_video))}"); sys.exit(1)
 
     cubes = {}  # pasta de saída -> nome da LUT da paleta (uma por pasta, criada antes dos jobs)
     if a.palette:
@@ -547,14 +620,15 @@ def main():
     def run(job):
         src, out, orig = job
         try:
+            ini, fim = trechos.get(os.path.basename(src).lower(), (0.0, None))
             dur = make_loop(src, out, a.cap, a.crf, log=lambda s: print(s, flush=True),
-                            cube=cubes.get(os.path.dirname(os.path.abspath(out))))
+                            cube=cubes.get(os.path.dirname(os.path.abspath(out))), start=ini, end=fim)
             s, m, x, v = check_seam(out)
             if orig:
                 os.makedirs(orig, exist_ok=True)
                 dst = os.path.join(orig, os.path.basename(src))
                 if os.path.exists(dst):
-                    print(f"[aviso] já existe em {orig}, original mantido na raiz: {os.path.basename(src)}")
+                    print(f"[aviso] já existe em {orig}, original mantido em {a.entrada}/: {os.path.basename(src)}")
                 else:
                     shutil.move(src, dst)
             print(f"[ok] {os.path.basename(out)}  {dur:.2f}s  emenda {v} (virada {s:.2f} / mediana {m:.2f} / máx {x:.2f})", flush=True)
